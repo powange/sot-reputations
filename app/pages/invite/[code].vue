@@ -78,7 +78,7 @@ function goToGroup() {
               {{ $t('invite.invalidInvitation') }}
             </h1>
             <p class="text-muted mb-6">
-              {{ error.data?.message || $t('invite.invalidInvitationMessage') }}
+              {{ (error.data as { message?: string } | undefined)?.message || $t('invite.invalidInvitationMessage') }}
             </p>
             <UButton
               :label="$t('invite.backToHome')"
