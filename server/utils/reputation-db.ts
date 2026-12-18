@@ -4230,125 +4230,102 @@ export function acceptPendingInvite(inviteId: number): void {
 }
 
 // Récupère les réputations pour un groupe (seulement les membres du groupe)
-export function getGroupReputationData(groupId: number) {
-  const db = getReputationDb()
+// Progression compacte d'un membre sur un accomplissement (page d'un groupe) : seuls les champs
+// affichés, sans le pseudo ni l'identifiant répétés à chaque ligne.
+export interface GroupEmblemProgress { value: number, threshold: number, completed: number }
 
-  // Récupérer les membres du groupe
+// Progression des joueurs donnés sur les accomplissements validés (les seuls affichés),
+// indexée par accomplissement puis par joueur (une requête).
+function groupProgressByEmblem(userIds: number[]): Map<number, Record<number, GroupEmblemProgress>> {
+  const byEmblem = new Map<number, Record<number, GroupEmblemProgress>>()
+  if (!userIds.length) return byEmblem
+  const rows = getReputationDb().prepare(`
+    SELECT ue.emblem_id AS emblemId, ue.user_id AS userId, ue.value, ue.threshold, ue.completed
+    FROM user_emblems ue
+    JOIN emblems e ON e.id = ue.emblem_id AND e.validated = 1
+    WHERE ue.user_id IN (${userIds.map(() => '?').join(',')})
+  `).all(...userIds) as Array<{ emblemId: number, userId: number } & GroupEmblemProgress>
+  for (const r of rows) {
+    let progress = byEmblem.get(r.emblemId)
+    if (!progress) byEmblem.set(r.emblemId, progress = {})
+    progress[r.userId] = { value: r.value, threshold: r.threshold, completed: r.completed }
+  }
+  return byEmblem
+}
+
+/**
+ * Données de la page d'un groupe : catalogue des réputations et progression des membres.
+ * Quelques requêtes groupées (et non une par accomplissement) ; traductions des
+ * accomplissements limitées à la langue affichée (aucune en français, langue de base).
+ */
+export function getGroupReputationData(groupId: number, locale = 'fr') {
+  const db = getReputationDb()
   const members = getGroupMembers(groupId)
   const memberUserIds = members.map(m => m.userId)
-
   if (memberUserIds.length === 0) {
     return { users: [], factions: [] }
   }
+  const users: UserInfo[] = members.map(m => ({ id: m.userId, username: m.username, lastImportAt: m.lastImportAt }))
 
-  const users: UserInfo[] = members.map(m => ({
-    id: m.userId,
-    username: m.username,
-    lastImportAt: m.lastImportAt
-  }))
-
-  const factions = getAllFactions()
   const factionTranslations = getAllFactionTranslations()
   const campaignTranslations = getAllCampaignTranslations()
 
-  // Récupérer toutes les traductions d'emblèmes
-  const allTranslations = db.prepare(`
-    SELECT emblem_id, locale, name, description FROM emblem_translations
-  `).all() as Array<{ emblem_id: number, locale: string, name: string | null, description: string | null }>
-
-  // Indexer par emblem_id
-  const translationsByEmblem: Record<number, Record<string, { name: string | null, description: string | null }>> = {}
-  for (const t of allTranslations) {
-    const byLocale = translationsByEmblem[t.emblem_id] ?? (translationsByEmblem[t.emblem_id] = {})
-    byLocale[t.locale] = { name: t.name, description: t.description }
+  const translationsByEmblem = new Map<number, Record<string, { name: string | null, description: string | null }>>()
+  if (locale !== 'fr') {
+    for (const t of db.prepare('SELECT emblem_id AS emblemId, name, description FROM emblem_translations WHERE locale = ?').all(locale) as Array<{ emblemId: number, name: string | null, description: string | null }>) {
+      translationsByEmblem.set(t.emblemId, { [locale]: { name: t.name, description: t.description } })
+    }
   }
 
-  const result: {
-    users: UserInfo[]
-    factions: Array<FactionInfo & {
-      translations: Record<string, FactionTranslation>
-      campaigns: Array<CampaignInfo & {
-        translations: Record<string, CampaignTranslation>
-        emblems: Array<EmblemInfo & {
-          userProgress: Record<number, UserEmblemProgress>
-          translations: Record<string, { name: string | null, description: string | null }>
-        }>
-      }>
-    }>
-  } = {
+  const emblemRows = db.prepare(`
+    SELECT e.id, e.key, e.name, e.description, e.image, e.max_grade AS maxGrade,
+      e.campaign_id AS campaignId, e.high_seas_only AS highSeasOnly
+    FROM emblems e
+    WHERE e.validated = 1
+    ORDER BY e.sort_order, e.id
+  `).all() as Array<Omit<EmblemInfo, 'gradeThresholds' | 'factionKey' | 'campaignName' | 'highSeasOnly' | 'maxThreshold'> & { highSeasOnly: number }>
+  const thresholds = getAllGradeThresholdsForEmblems(emblemRows.map(e => e.id))
+  const progress = groupProgressByEmblem(memberUserIds)
+  const emblemsByCampaign = new Map<number, typeof emblemRows>()
+  for (const e of emblemRows) emblemsByCampaign.set(e.campaignId, [...(emblemsByCampaign.get(e.campaignId) ?? []), e])
+
+  const campaignsByFaction = new Map<number, CampaignInfo[]>()
+  for (const c of db.prepare('SELECT id, key, name, description, faction_id AS factionId FROM campaigns ORDER BY sort_order, id').all() as CampaignInfo[]) {
+    campaignsByFaction.set(c.factionId, [...(campaignsByFaction.get(c.factionId) ?? []), c])
+  }
+
+  return {
     users,
-    factions: []
-  }
-
-  // Créer le placeholder pour les IDs
-  const placeholders = memberUserIds.map(() => '?').join(',')
-
-  for (const faction of factions) {
-    const campaigns = getCampaignsByFaction(faction.id)
-    const factionWithCampaigns: typeof result.factions[0] = {
+    factions: getAllFactions().map(faction => ({
       ...faction,
       translations: factionTranslations[faction.id] || {},
-      campaigns: []
-    }
-
-    for (const campaign of campaigns) {
-      const emblemRows = db.prepare(`
-        SELECT
-          e.id, e.key, e.name, e.description, e.image, e.max_grade as maxGrade,
-          e.campaign_id as campaignId,
-          e.high_seas_only as highSeasOnly,
-          (SELECT threshold FROM emblem_grade_thresholds WHERE emblem_id = e.id ORDER BY grade DESC LIMIT 1) as maxThreshold
-        FROM emblems e
-        WHERE e.campaign_id = ? AND e.validated = 1
-        ORDER BY e.sort_order, e.id
-      `).all(campaign.id) as Array<Omit<EmblemInfo, 'gradeThresholds' | 'factionKey' | 'campaignName' | 'highSeasOnly'> & { highSeasOnly: number }>
-
-      // Récupérer tous les seuils de grades pour les emblèmes de cette campagne
-      const emblemIds = emblemRows.map(e => e.id)
-      const allGradeThresholds = getAllGradeThresholdsForEmblems(emblemIds)
-
-      const emblemsWithProgress = emblemRows.map((emblem) => {
-        // Ne récupérer que la progression des membres du groupe
-        const progress = db.prepare(`
-          SELECT
-            u.id as userId,
-            u.username,
-            ue.value,
-            ue.threshold,
-            ue.grade,
-            ue.completed
-          FROM user_emblems ue
-          JOIN users u ON ue.user_id = u.id
-          WHERE ue.emblem_id = ? AND u.id IN (${placeholders})
-          ORDER BY u.username
-        `).all(emblem.id, ...memberUserIds) as UserEmblemProgress[]
-
-        const userProgress: Record<number, UserEmblemProgress> = {}
-        for (const p of progress) {
-          userProgress[p.userId] = p
-        }
-        return {
-          ...emblem,
-          factionKey: faction.key,
-          campaignName: campaign.name,
-          gradeThresholds: allGradeThresholds[emblem.id] || [],
-          userProgress,
-          translations: translationsByEmblem[emblem.id] || {},
-          highSeasOnly: !!emblem.highSeasOnly
-        }
-      })
-
-      factionWithCampaigns.campaigns.push({
+      campaigns: (campaignsByFaction.get(faction.id) ?? []).map(campaign => ({
         ...campaign,
         translations: campaignTranslations[campaign.id] || {},
-        emblems: emblemsWithProgress
-      })
-    }
-
-    result.factions.push(factionWithCampaigns)
+        emblems: (emblemsByCampaign.get(campaign.id) ?? []).map((emblem) => {
+          const grades = thresholds[emblem.id] || []
+          return {
+            ...emblem,
+            factionKey: faction.key,
+            campaignName: campaign.name,
+            // Seuil du grade le plus élevé connu
+            maxThreshold: grades.at(-1)?.threshold ?? null,
+            gradeThresholds: grades,
+            userProgress: progress.get(emblem.id) ?? {},
+            translations: translationsByEmblem.get(emblem.id) ?? {},
+            highSeasOnly: !!emblem.highSeasOnly
+          }
+        })
+      }))
+    }))
   }
+}
 
-  return result
+/** Progression d'un seul membre (mise à jour en direct après son import), par accomplissement. */
+export function getGroupMemberProgress(userId: number): Record<number, GroupEmblemProgress> {
+  const out: Record<number, GroupEmblemProgress> = {}
+  for (const [emblemId, byUser] of groupProgressByEmblem([userId])) out[emblemId] = byUser[userId]!
+  return out
 }
 
 // ============ INVITATIONS ============

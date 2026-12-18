@@ -63,7 +63,45 @@ function getTranslatedText(
 const groupUid = route.params.groupUid as string
 
 // Récupérer les données du groupe
-const { data: groupData, error, refresh } = await useFetch<GroupData>(`/api/groups/${groupUid}`)
+// (seules les traductions de la langue affichée sont envoyées : rechargé si elle change)
+const { data: groupData, error, refresh } = await useFetch<GroupData>(`/api/groups/${groupUid}`, {
+  query: { locale }
+})
+
+// Import d'un membre (temps réel) : seule sa progression est rechargée, pas tout le groupe.
+// Rechargement complet en repli (erreur, ou accomplissement apparu depuis le chargement).
+async function updateMemberProgress(userId: number) {
+  try {
+    const res = await $fetch<{ user: UserInfo, progress: Record<number, UserEmblemProgress> }>(
+      `/api/groups/${groupUid}/members/${userId}/progress`
+    )
+    const data = groupData.value
+    if (!data) return
+    const known = new Set<number>()
+    for (const faction of data.reputationData.factions) {
+      for (const campaign of faction.campaigns) {
+        for (const emblem of campaign.emblems) {
+          known.add(emblem.id)
+          const progress = res.progress[emblem.id]
+          const others = Object.entries(emblem.userProgress).filter(([id]) => Number(id) !== userId)
+          emblem.userProgress = Object.fromEntries(progress ? [...others, [userId, progress]] : others)
+        }
+      }
+    }
+    if (Object.keys(res.progress).some(id => !known.has(Number(id)))) return refresh()
+    const lastImportAt = res.user.lastImportAt
+    groupData.value = {
+      ...data,
+      members: data.members.map(m => m.userId === userId ? { ...m, lastImportAt } : m),
+      reputationData: {
+        ...data.reputationData,
+        users: data.reputationData.users.map(u => u.id === userId ? { ...u, lastImportAt } : u)
+      }
+    }
+  } catch {
+    await refresh()
+  }
+}
 
 // Rediriger si erreur (non membre ou groupe non trouvé)
 if (error.value) {
@@ -781,7 +819,7 @@ function connectSSE() {
         description: t('groupPage.memberUpdatedData', { username: data.username }),
         color: 'info'
       })
-      await refresh()
+      await updateMemberProgress(data.userId)
     }
   })
 

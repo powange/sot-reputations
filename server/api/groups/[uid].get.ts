@@ -35,7 +35,10 @@ export default defineEventHandler((event) => {
   }
 
   const members = getGroupMembers(group.id)
-  const reputationData = getGroupReputationData(group.id)
+  // Langue affichée : seules ses traductions d'accomplissements sont envoyées
+  const localeRaw = String(getQuery(event).locale || 'fr')
+  const locale = ['fr', 'en', 'es'].includes(localeRaw) ? localeRaw : 'fr'
+  const reputationData = getGroupReputationData(group.id, locale)
 
   // Trouver le rôle de l'utilisateur actuel
   const currentMember = members.find(m => m.userId === user.id)
