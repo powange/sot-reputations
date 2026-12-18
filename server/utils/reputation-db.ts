@@ -446,7 +446,80 @@ export function getReputationDb(): Database.Database {
     db.exec('ALTER TABLE chest_items ADD COLUMN wiki_name TEXT')
   }
 
+  // Accomplissements en double (même image, nom FR revu par le jeu) : fusionnés à chaque
+  // démarrage ; sans doublon, ne fait rien.
+  mergeDuplicateEmblems(db)
+
   return db
+}
+
+// Empreinte de l'image d'un accomplissement (« …/Emblem/Unlocked/<HASH>.png ») : stable quand
+// le jeu revoit la traduction d'un accomplissement, et propre à chacun (aucune collision).
+function emblemImageHash(image: string | null | undefined): string | null {
+  return /\/([0-9A-F]{16,})\.png/i.exec(image ?? '')?.[1]?.toUpperCase() ?? null
+}
+
+/**
+ * Fusionne les accomplissements d'une même campagne qui ont la même image : un nom FR revu
+ * par le jeu (« Discipline des Os de la Faucheuse » -> « Les Os de la Faucheuse matés ») en
+ * avait créé un second à l'import. On garde le plus récent des validés ; chaque joueur garde
+ * sa progression la plus avancée des deux ; seuils et traductions sont réunis.
+ */
+function mergeDuplicateEmblems(db: Database.Database): number {
+  const rows = db.prepare('SELECT id, campaign_id AS campaignId, image, validated, high_seas_only AS highSeasOnly FROM emblems').all() as Array<{ id: number, campaignId: number, image: string | null, validated: number, highSeasOnly: number }>
+  const groups = new Map<string, typeof rows>()
+  for (const r of rows) {
+    const hash = emblemImageHash(r.image)
+    if (!hash) continue
+    const key = `${r.campaignId}:${hash}`
+    groups.set(key, [...(groups.get(key) ?? []), r])
+  }
+  const duplicates = [...groups.values()].filter(g => g.length > 1)
+  if (!duplicates.length) return 0
+
+  const getProgress = db.prepare('SELECT user_id AS userId, value, threshold, grade, completed FROM user_emblems WHERE emblem_id = ?')
+  const upsertProgress = db.prepare(`
+    INSERT INTO user_emblems (user_id, emblem_id, value, threshold, grade, completed) VALUES (?, ?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, emblem_id) DO UPDATE SET value = excluded.value, threshold = excluded.threshold,
+      grade = excluded.grade, completed = excluded.completed
+  `)
+  const copyThresholds = db.prepare('INSERT OR IGNORE INTO emblem_grade_thresholds (emblem_id, grade, threshold) SELECT ?, grade, threshold FROM emblem_grade_thresholds WHERE emblem_id = ?')
+  const copyTranslations = db.prepare('INSERT OR IGNORE INTO emblem_translations (emblem_id, locale, name, description) SELECT ?, locale, name, description FROM emblem_translations WHERE emblem_id = ?')
+  const keepFlags = db.prepare('UPDATE emblems SET validated = MAX(validated, ?), high_seas_only = MAX(high_seas_only, ?) WHERE id = ?')
+  const deleteEmblem = [
+    db.prepare('DELETE FROM user_emblems WHERE emblem_id = ?'),
+    db.prepare('DELETE FROM emblem_grade_thresholds WHERE emblem_id = ?'),
+    db.prepare('DELETE FROM emblem_translations WHERE emblem_id = ?'),
+    db.prepare('DELETE FROM emblems WHERE id = ?')
+  ]
+  // Progression la plus avancée : terminé, puis grade, puis valeur.
+  type Progress = { userId: number, value: number, threshold: number, grade: number, completed: number }
+  const ahead = (a: Progress, b: Progress) => a.completed - b.completed || a.grade - b.grade || a.value - b.value
+
+  let removed = 0
+  db.transaction(() => {
+    for (const group of duplicates) {
+      const keep = [...group].sort((a, b) => b.validated - a.validated || b.id - a.id)[0]!
+      const best = new Map(getProgress.all(keep.id).map(p => [(p as Progress).userId, p as Progress]))
+      for (const other of group) {
+        if (other.id === keep.id) continue
+        for (const p of getProgress.all(other.id) as Progress[]) {
+          const current = best.get(p.userId)
+          if (!current || ahead(p, current) > 0) {
+            upsertProgress.run(p.userId, keep.id, p.value, p.threshold, p.grade, p.completed)
+            best.set(p.userId, p)
+          }
+        }
+        copyThresholds.run(keep.id, other.id)
+        copyTranslations.run(keep.id, other.id)
+        keepFlags.run(other.validated, other.highSeasOnly, keep.id)
+        for (const stmt of deleteEmblem) stmt.run(other.id)
+        removed++
+      }
+    }
+  })()
+  console.log(`[emblems] ${removed} accomplissement(s) en double fusionné(s)`)
+  return removed
 }
 
 export function closeReputationDb(): void {
@@ -566,6 +639,38 @@ export function importReputationData(userId: number, jsonData: ReputationJson): 
     SELECT id FROM emblems WHERE campaign_id = ? AND key = ?
   `)
 
+  // Accomplissement dont le nom FR a changé (traduction revue par le jeu) : retrouvé par son
+  // image dans la campagne, puis renommé, au lieu d'en créer un second. Un nom identique au
+  // nom anglais (texte pas encore traduit par le jeu) ne remplace pas le nom français.
+  const getEmblemsByImage = db.prepare(`
+    SELECT e.id, e.image, t.name AS en FROM emblems e
+    LEFT JOIN emblem_translations t ON t.emblem_id = e.id AND t.locale = 'en'
+    WHERE e.campaign_id = ? AND e.image LIKE ?
+  `)
+  const renameEmblem = db.prepare('UPDATE emblems SET key = ?, name = ?, description = ? WHERE id = ?')
+  const updateEmblemPlacement = db.prepare(`
+    UPDATE emblems SET image = COALESCE(NULLIF(?, ''), image), sort_order = ? WHERE id = ?
+  `)
+  function resolveEmblem(campaignId: number, emblem: EmblemData, sortOrder: number): number | null {
+    const key = emblem['#Name'] || emblem.DisplayName || ''
+    if (!key) return null
+    const name = emblem.DisplayName || key
+    if (!getEmblemId.get(campaignId, key)) {
+      const hash = emblemImageHash(emblem.image)
+      const same = hash
+        ? (getEmblemsByImage.all(campaignId, `%${hash}%`) as Array<{ id: number, image: string | null, en: string | null }>)
+            .find(e => emblemImageHash(e.image) === hash)
+        : undefined
+      if (same) {
+        if (!same.en || normalizeName(same.en) !== normalizeName(name)) renameEmblem.run(key, name, emblem.Description || '', same.id)
+        updateEmblemPlacement.run(emblem.image || '', sortOrder, same.id)
+        return same.id
+      }
+    }
+    insertEmblem.run(campaignId, key, name, emblem.Description || '', emblem.image || '', emblem.MaxGrade || 5, sortOrder)
+    return (getEmblemId.get(campaignId, key) as { id: number }).id
+  }
+
   const upsertUserEmblem = db.prepare(`
     INSERT INTO user_emblems (user_id, emblem_id, value, threshold, grade, completed)
     VALUES (?, ?, ?, ?, ?, ?)
@@ -644,20 +749,9 @@ export function importReputationData(userId: number, jsonData: ReputationJson): 
           if (campaignData.Emblems) {
             for (let j = 0; j < campaignData.Emblems.length; j++) {
               const emblem = campaignData.Emblems[j]!
-              const emblemKey = emblem['#Name'] || emblem.DisplayName || ''
-              if (!emblemKey) continue
-
-              insertEmblem.run(
-                campaignId,
-                emblemKey,
-                emblem.DisplayName || emblemKey,
-                emblem.Description || '',
-                emblem.image || '',
-                emblem.MaxGrade || 5,
-                j
-              )
-
-              const emblemRow = getEmblemId.get(campaignId, emblemKey) as { id: number }
+              const emblemId = resolveEmblem(campaignId, emblem, j)
+              if (emblemId === null) continue
+              const emblemRow = { id: emblemId }
 
               // Si complété avec une image, mettre à jour l'image de l'emblème
               if (emblem.Completed && emblem.image) {
@@ -704,20 +798,9 @@ export function importReputationData(userId: number, jsonData: ReputationJson): 
         const emblems = factionData.Emblems?.Emblems || []
         for (let j = 0; j < emblems.length; j++) {
           const emblem = emblems[j]!
-          const emblemKey = emblem['#Name'] || emblem.DisplayName || ''
-          if (!emblemKey) continue
-
-          insertEmblem.run(
-            campaignId,
-            emblemKey,
-            emblem.DisplayName || emblemKey,
-            emblem.Description || '',
-            emblem.image || '',
-            emblem.MaxGrade || 5,
-            j
-          )
-
-          const emblemRow = getEmblemId.get(campaignId, emblemKey) as { id: number }
+          const emblemId = resolveEmblem(campaignId, emblem, j)
+          if (emblemId === null) continue
+          const emblemRow = { id: emblemId }
 
           // Si complété avec une image, mettre à jour l'image de l'emblème
           if (emblem.Completed && emblem.image) {
