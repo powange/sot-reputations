@@ -30,6 +30,8 @@ export default defineNuxtConfig({
       }
     },
     session: {
+      // Même valeur par défaut que nuxt-auth-utils : surchargée à l'exécution par NUXT_SESSION_PASSWORD.
+      password: '',
       maxAge: 60 * 60 * 24 * 7 // 7 jours
     }
   },
