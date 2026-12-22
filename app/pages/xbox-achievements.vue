@@ -2,7 +2,7 @@
 // Succès Xbox de Sea of Thieves : catalogue (public) et progression du joueur connecté avec
 // Xbox, récupérée à chaque connexion Xbox ou via « Synchroniser ».
 const { t, locale } = useI18n()
-const { loginWithMicrosoft, saveRedirectUrl } = useAuth()
+const { loginWithMicrosoft, saveRedirectUrl, isAuthenticated, user } = useAuth()
 
 useSeoMeta({
   title: () => `${t('xboxAchievements.title')} - SoT Reputations`,
@@ -81,6 +81,38 @@ const shownDescription = (a: Achievement) => a.isSecret && stateOf(a) !== 'achie
 const dateFmt = computed(() => new Intl.DateTimeFormat(locale.value, { day: 'numeric', month: 'long', year: 'numeric' }))
 const formatDate = (iso: string) => dateFmt.value.format(new Date(iso.includes('T') ? iso : iso.replace(' ', 'T') + 'Z'))
 const percent = (n: number) => n.toLocaleString(locale.value, { maximumFractionDigits: 1 })
+
+// --- Détail d'un succès (modale) et état chez les membres des groupes du joueur ---
+interface GroupMate extends Progress { userId: number, username: string }
+const selected = ref<Achievement | null>(null)
+const detailOpen = computed({
+  get: () => !!selected.value,
+  set: (v) => {
+    if (!v) selected.value = null
+  }
+})
+const mates = ref<GroupMate[]>([])
+const matesLoading = ref(false)
+async function openDetail(a: Achievement) {
+  selected.value = a
+  mates.value = []
+  if (!isAuthenticated.value) return
+  matesLoading.value = true
+  try {
+    mates.value = (await $fetch<{ members: GroupMate[] }>(`/api/xbox-achievements/${encodeURIComponent(a.id)}/members`)).members
+  } catch {
+    mates.value = []
+  } finally {
+    matesLoading.value = false
+  }
+}
+const stateLabel = (state: Progress['state']) => ({
+  achieved: t('xboxAchievements.stateAchieved'),
+  in_progress: t('xboxAchievements.stateInProgress'),
+  not_started: t('xboxAchievements.stateNotStarted')
+})[state]
+const stateColor = (state: Progress['state']) => state === 'achieved' ? 'success' as const : state === 'in_progress' ? 'warning' as const : 'neutral' as const
+const myId = computed(() => (user.value as { id?: number } | null)?.id)
 
 function login() {
   saveRedirectUrl()
@@ -230,17 +262,36 @@ function sync() {
         <UCard
           v-for="a in filtered"
           :key="a.id"
+          role="button"
+          tabindex="0"
+          :aria-label="`${a.name} — ${$t('xboxAchievements.open')}`"
+          class="cursor-pointer transition hover:ring-2 hover:ring-primary/50"
           :class="hasProgress && stateOf(a) === 'achieved' ? 'ring-1 ring-success/40' : ''"
+          @click="openDetail(a)"
+          @keydown.enter="openDetail(a)"
         >
           <div class="flex gap-3">
-            <img
+            <div
               v-if="a.icon"
-              :src="a.icon"
-              alt=""
-              loading="lazy"
-              class="size-16 rounded object-cover shrink-0 bg-elevated"
-              :class="hasProgress && stateOf(a) !== 'achieved' ? 'grayscale opacity-60' : ''"
+              class="relative shrink-0"
             >
+              <img
+                :src="a.icon"
+                alt=""
+                loading="lazy"
+                class="size-16 rounded object-cover bg-elevated"
+              >
+              <span
+                v-if="hasProgress && stateOf(a) !== 'achieved'"
+                class="absolute -bottom-1 -right-1 rounded-full bg-default ring-1 ring-default p-0.5"
+                :title="$t('xboxAchievements.stateNotStarted')"
+              >
+                <UIcon
+                  name="i-lucide-lock"
+                  class="size-3.5 block text-muted"
+                />
+              </span>
+            </div>
             <div
               v-else
               class="size-16 rounded bg-elevated shrink-0 flex items-center justify-center"
@@ -255,12 +306,14 @@ function sync() {
                 <p class="font-semibold leading-tight flex-1">
                   {{ a.isSecret && hasProgress && stateOf(a) !== 'achieved' && !a.name ? $t('xboxAchievements.secret') : a.name }}
                 </p>
-                <UBadge
-                  :label="`${a.gamerscore} G`"
-                  variant="subtle"
-                  size="sm"
-                  class="shrink-0"
-                />
+                <UTooltip :text="$t('xboxAchievements.gamerscoreHint')">
+                  <UBadge
+                    :label="`${a.gamerscore} G`"
+                    variant="subtle"
+                    size="sm"
+                    class="shrink-0"
+                  />
+                </UTooltip>
               </div>
               <p class="text-sm text-muted mt-1">
                 {{ shownDescription(a) }}
@@ -300,5 +353,123 @@ function sync() {
         </UCard>
       </div>
     </template>
+    <!-- Détail d'un succès -->
+    <UModal
+      v-model:open="detailOpen"
+      :title="selected?.name || $t('xboxAchievements.secret')"
+      :ui="{ content: 'sm:max-w-2xl' }"
+    >
+      <template #body>
+        <div
+          v-if="selected"
+          class="space-y-5"
+        >
+          <div class="flex flex-col sm:flex-row gap-5">
+            <img
+              v-if="selected.icon"
+              :src="selected.icon"
+              alt=""
+              class="size-48 rounded-lg object-cover bg-elevated self-center sm:self-start shrink-0"
+            >
+            <div class="space-y-3 text-sm">
+              <p>{{ shownDescription(selected) }}</p>
+              <div>
+                <UBadge
+                  :label="$t('xboxAchievements.gamerscorePoints', { count: selected.gamerscore })"
+                  variant="subtle"
+                />
+                <p class="text-xs text-muted mt-1">
+                  {{ $t('xboxAchievements.gamerscoreExplain') }}
+                </p>
+              </div>
+              <p
+                v-if="selected.rarityPercent !== null"
+                class="text-muted"
+              >
+                {{ $t('xboxAchievements.rarity', { percent: percent(selected.rarityPercent) }) }}
+              </p>
+              <div v-if="progress[selected.id]">
+                <p class="text-xs text-muted">
+                  {{ $t('xboxAchievements.yourState') }}
+                </p>
+                <UBadge
+                  :label="stateLabel(progress[selected.id]!.state)"
+                  :color="stateColor(progress[selected.id]!.state)"
+                  variant="subtle"
+                />
+                <span
+                  v-if="progress[selected.id]!.unlockedAt"
+                  class="text-xs text-muted ml-2"
+                >{{ $t('xboxAchievements.unlockedOn', { date: formatDate(progress[selected.id]!.unlockedAt!) }) }}</span>
+                <span
+                  v-else-if="progress[selected.id]!.target"
+                  class="text-xs text-muted ml-2 tabular-nums"
+                >{{ progress[selected.id]!.current ?? 0 }} / {{ progress[selected.id]!.target }}</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Membres des groupes du joueur -->
+          <div class="border-t border-default pt-4">
+            <p class="font-medium mb-1">
+              {{ $t('xboxAchievements.groupMates') }}
+            </p>
+            <p
+              v-if="!isAuthenticated"
+              class="text-sm text-muted"
+            >
+              {{ $t('xboxAchievements.loginForMates') }}
+            </p>
+            <template v-else>
+              <p class="text-xs text-muted mb-3">
+                {{ $t('xboxAchievements.groupMatesHint') }}
+              </p>
+              <UIcon
+                v-if="matesLoading"
+                name="i-lucide-loader-2"
+                class="size-5 animate-spin text-muted"
+              />
+              <p
+                v-else-if="!mates.length"
+                class="text-sm text-muted"
+              >
+                {{ $t('xboxAchievements.noGroupMates') }}
+              </p>
+              <ul
+                v-else
+                class="divide-y divide-default text-sm max-h-72 overflow-y-auto"
+              >
+                <li
+                  v-for="m in mates"
+                  :key="m.userId"
+                  class="flex items-center gap-2 py-2"
+                >
+                  <span class="flex-1 min-w-0 truncate">
+                    {{ m.username }}<span
+                      v-if="m.userId === myId"
+                      class="text-muted"
+                    > ({{ $t('xboxAchievements.you') }})</span>
+                  </span>
+                  <span
+                    v-if="m.state === 'achieved' && m.unlockedAt"
+                    class="text-xs text-muted"
+                  >{{ formatDate(m.unlockedAt) }}</span>
+                  <span
+                    v-else-if="m.state === 'in_progress' && m.target"
+                    class="text-xs text-muted tabular-nums"
+                  >{{ m.current ?? 0 }} / {{ m.target }}</span>
+                  <UBadge
+                    :label="stateLabel(m.state)"
+                    :color="stateColor(m.state)"
+                    variant="subtle"
+                    size="sm"
+                  />
+                </li>
+              </ul>
+            </template>
+          </div>
+        </div>
+      </template>
+    </UModal>
   </UContainer>
 </template>

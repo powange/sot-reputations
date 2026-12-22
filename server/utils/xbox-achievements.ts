@@ -55,6 +55,11 @@ function db() {
         FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
       );
     `)
+    // Migration : l'icône vient-elle d'un joueur qui a débloqué le succès (version couleur) ?
+    const cols = d.prepare('PRAGMA table_info(xbox_achievements)').all() as Array<{ name: string }>
+    if (!cols.some(c => c.name === 'icon_unlocked')) {
+      d.exec('ALTER TABLE xbox_achievements ADD COLUMN icon_unlocked INTEGER NOT NULL DEFAULT 0')
+    }
     initialized = true
   }
   return d
@@ -141,10 +146,16 @@ export async function syncXboxAchievements(userId: number, auth: XboxAuth): Prom
     }
 
     const upsertAchievement = d.prepare(`
-      INSERT INTO xbox_achievements (title_id, achievement_id, gamerscore, icon, is_secret, rarity_percent, sort_order, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      INSERT INTO xbox_achievements (title_id, achievement_id, gamerscore, icon, icon_unlocked, is_secret, rarity_percent, sort_order, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(title_id, achievement_id) DO UPDATE SET gamerscore = excluded.gamerscore,
-        icon = COALESCE(excluded.icon, xbox_achievements.icon), is_secret = excluded.is_secret,
+        -- Image d'un joueur qui a débloqué le succès (en couleur) : prioritaire et conservée ;
+        -- celle d'un joueur qui ne l'a pas débloqué (grisée) ne sert qu'à défaut
+        icon = CASE
+          WHEN excluded.icon IS NOT NULL AND (excluded.icon_unlocked = 1 OR xbox_achievements.icon_unlocked = 0) THEN excluded.icon
+          ELSE xbox_achievements.icon END,
+        icon_unlocked = MAX(xbox_achievements.icon_unlocked, CASE WHEN excluded.icon IS NOT NULL THEN excluded.icon_unlocked ELSE 0 END),
+        is_secret = excluded.is_secret,
         rarity_percent = COALESCE(excluded.rarity_percent, xbox_achievements.rarity_percent),
         sort_order = excluded.sort_order, updated_at = CURRENT_TIMESTAMP
     `)
@@ -164,7 +175,7 @@ export async function syncXboxAchievements(userId: number, auth: XboxAuth): Prom
       VALUES (?, ?, ?, ?, ?, ?, ?)
     `)
     d.transaction(() => {
-      base.forEach((a, i) => upsertAchievement.run(titleId, a.id, a.gamerscore, a.icon, a.isSecret ? 1 : 0, a.rarityPercent, i))
+      base.forEach((a, i) => upsertAchievement.run(titleId, a.id, a.gamerscore, a.icon, a.state === 'achieved' ? 1 : 0, a.isSecret ? 1 : 0, a.rarityPercent, i))
       for (const [locale, list] of byLocale) {
         for (const a of list) {
           if (!a.name) continue
@@ -240,4 +251,32 @@ export function getUserXboxAchievements(userId: number): { progress: Record<stri
   }
   const status = d.prepare('SELECT synced_at AS syncedAt, error FROM user_xbox_sync WHERE user_id = ?').get(userId) as { syncedAt: string | null, error: string | null } | undefined
   return { progress, syncedAt: status?.syncedAt ?? null, error: status?.error ?? null }
+}
+
+export interface XboxGroupMateProgress extends XboxAchievementProgressView {
+  userId: number
+  username: string
+}
+
+/**
+ * État d'un succès chez les joueurs qui partagent au moins un groupe avec `userId` (lui compris)
+ * et qui ont synchronisé leurs succès Xbox : débloqués d'abord (par date), puis en cours.
+ */
+export function getXboxAchievementGroupMates(userId: number, achievementId: string): XboxGroupMateProgress[] {
+  const titleId = getSetting<string>(TITLE_ID_SETTING)?.value
+  if (!titleId) return []
+  const rows = db().prepare(`
+    SELECT u.id AS userId, u.username, COALESCE(p.state, 'not_started') AS state, p.current, p.target, p.unlocked_at AS unlockedAt
+    FROM users u
+    JOIN user_xbox_sync s ON s.user_id = u.id AND s.synced_at IS NOT NULL
+    LEFT JOIN user_xbox_achievements p ON p.user_id = u.id AND p.title_id = ? AND p.achievement_id = ?
+    WHERE u.id = ? OR u.id IN (
+      SELECT mate.user_id FROM group_members me JOIN group_members mate ON mate.group_id = me.group_id WHERE me.user_id = ?
+    )
+  `).all(titleId, achievementId, userId, userId) as XboxGroupMateProgress[]
+  const rank = { achieved: 0, in_progress: 1, not_started: 2 } as const
+  const ratio = (r: XboxGroupMateProgress) => r.target ? (r.current ?? 0) / r.target : 0
+  return rows.sort((a, b) => rank[a.state] - rank[b.state]
+    || (a.state === 'achieved' ? (a.unlockedAt ?? '').localeCompare(b.unlockedAt ?? '') : ratio(b) - ratio(a))
+    || a.username.localeCompare(b.username))
 }

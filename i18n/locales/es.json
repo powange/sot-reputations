@@ -915,6 +915,19 @@
     "secret": "Logro secreto",
     "unlockedOn": "Desbloqueado el {date}",
     "rarity": "{percent} % de los jugadores",
-    "count": "{count} logro(s)"
+    "count": "{count} logro(s)",
+    "gamerscoreHint": "Puntuación: los puntos de Xbox que otorga este logro",
+    "gamerscorePoints": "{count} puntos de puntuación",
+    "gamerscoreExplain": "La puntuación (Gamerscore) es el total de puntos de Xbox obtenidos al desbloquear logros.",
+    "groupMates": "Miembros de tus grupos",
+    "groupMatesHint": "Miembros de tus grupos que han sincronizado sus logros de Xbox.",
+    "noGroupMates": "Ningún miembro de tus grupos ha sincronizado todavía sus logros de Xbox.",
+    "loginForMates": "Inicia sesión para ver qué miembros de tus grupos han desbloqueado este logro.",
+    "you": "tú",
+    "stateAchieved": "Desbloqueado",
+    "stateInProgress": "En curso",
+    "stateNotStarted": "Bloqueado",
+    "yourState": "Tu progreso",
+    "open": "Ver el detalle del logro"
   }
 }

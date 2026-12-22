@@ -916,6 +916,19 @@
     "secret": "Succès secret",
     "unlockedOn": "Débloqué le {date}",
     "rarity": "{percent} % des joueurs",
-    "count": "{count} succès"
+    "count": "{count} succès",
+    "gamerscoreHint": "Gamerscore : les points Xbox que rapporte ce succès",
+    "gamerscorePoints": "{count} points de Gamerscore",
+    "gamerscoreExplain": "Le Gamerscore est le total de points Xbox gagnés en débloquant des succès.",
+    "groupMates": "Membres de vos groupes",
+    "groupMatesHint": "Membres de vos groupes qui ont synchronisé leurs succès Xbox.",
+    "noGroupMates": "Aucun membre de vos groupes n'a encore synchronisé ses succès Xbox.",
+    "loginForMates": "Connectez-vous pour voir quels membres de vos groupes ont débloqué ce succès.",
+    "you": "vous",
+    "stateAchieved": "Débloqué",
+    "stateInProgress": "En cours",
+    "stateNotStarted": "Non débloqué",
+    "yourState": "Votre progression",
+    "open": "Voir le détail du succès"
   }
 }

@@ -915,6 +915,19 @@
     "secret": "Secret achievement",
     "unlockedOn": "Unlocked on {date}",
     "rarity": "{percent}% of players",
-    "count": "{count} achievement(s)"
+    "count": "{count} achievement(s)",
+    "gamerscoreHint": "Gamerscore: the Xbox points this achievement is worth",
+    "gamerscorePoints": "{count} Gamerscore points",
+    "gamerscoreExplain": "Gamerscore is the total of Xbox points earned by unlocking achievements.",
+    "groupMates": "Members of your groups",
+    "groupMatesHint": "Members of your groups who synced their Xbox achievements.",
+    "noGroupMates": "No member of your groups has synced their Xbox achievements yet.",
+    "loginForMates": "Sign in to see which members of your groups unlocked this achievement.",
+    "you": "you",
+    "stateAchieved": "Unlocked",
+    "stateInProgress": "In progress",
+    "stateNotStarted": "Locked",
+    "yourState": "Your progress",
+    "open": "See achievement details"
   }
 }
