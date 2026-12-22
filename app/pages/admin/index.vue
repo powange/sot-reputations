@@ -303,6 +303,27 @@ watchEffect(() => {
               </div>
             </UCard>
           </NuxtLink>
+
+          <!-- Doublons du coffre -->
+          <NuxtLink
+            to="/admin/chest-duplicates"
+            class="block"
+          >
+            <UCard class="hover:ring-2 hover:ring-primary transition-all cursor-pointer h-full">
+              <div class="flex items-center gap-4">
+                <div class="p-3 rounded-lg bg-primary/10">
+                  <UIcon
+                    name="i-lucide-copy"
+                    class="w-6 h-6 text-primary"
+                  />
+                </div>
+                <div>
+                  <h3 class="font-semibold">Doublons du coffre</h3>
+                  <p class="text-sm text-muted">Objets de même nom en double : vérifier et fusionner groupe par groupe</p>
+                </div>
+              </div>
+            </UCard>
+          </NuxtLink>
         </div>
       </section>
 
