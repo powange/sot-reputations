@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Doublons du coffre : objets du catalogue de même nom, catégorie et sous-catégorie sur des
-// lignes distinctes. Fusion groupe par groupe (modale) ou de tous les groupes d'un coup.
+// Doublons du coffre : objets du catalogue de même nom, catégorie, sous-catégorie, nom anglais
+// et description, sur des lignes distinctes. Fusion groupe par groupe (modale) ou de tous les groupes d'un coup.
 const { isAdmin, isAuthenticated, saveRedirectUrl } = useAuth()
 const toast = useToast()
 
@@ -117,9 +117,10 @@ async function mergeGroup() {
         Doublons du coffre
       </h1>
       <p class="text-muted mt-2">
-        Objets du catalogue en double : même nom, catégorie et sous-catégorie, mais sur des lignes
-        distinctes. Ces doublons éclatent la possession entre plusieurs lignes et masquent les
-        co-membres d'un groupe. La fusion garde une ligne, y reporte possession, traductions, coût,
+        Objets du catalogue en double : même nom, catégorie et sous-catégorie, même nom anglais et
+        même description, mais sur des lignes distinctes. Ces doublons éclatent la possession entre
+        plusieurs lignes et masquent les co-membres d'un groupe. Des objets distincts qui partagent
+        un nom français (titres de niveaux différents…) ne sont pas comptés. La fusion garde une ligne, y reporte possession, traductions, coût,
         prérequis, couleurs et image, puis supprime les autres.
       </p>
     </div>

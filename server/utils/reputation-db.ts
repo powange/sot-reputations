@@ -1250,63 +1250,82 @@ export interface DuplicateChestItemGroup {
 }
 
 /**
- * Doublons « résiduels » du catalogue : lignes de même nom (non vide) + catégorie +
- * sous-catégorie mais d'item_key DIFFÉRENT (donc non fusionnées par la dédup auto par
- * clé). Apparaissent quand un item est ré-importé avec une image variable ou sans
- * image (clé = #Name, par joueur). Aperçu admin avant fusion.
+ * Doublons « résiduels » du catalogue : lignes de même nom FR + catégorie + sous-catégorie
+ * qui désignent le même objet, c'est-à-dire de même nom anglais et de même description (ou
+ * l'un des deux absent). Des objets distincts partagent parfois un nom FR (titres de
+ * distinction : « Navigateur de l'horizon bleu » = Sailor / Seafarer of the Blue Horizon,
+ * niveaux 2 et 4) : leurs descriptions et noms anglais diffèrent, ce ne sont pas des doublons.
+ * Lignes triées par ancienneté (la première est celle que garde la fusion de tous les groupes).
  */
-export function findDuplicateChestItemGroups(): DuplicateChestItemGroup[] {
+type DupCandidate = { id: number, name: string, category: string, subcategory: string | null, image: string | null, itemKey: string, enName: string | null, description: string | null, cost: string | null, prerequisites: string | null, owners: number }
+
+function sameOrMissing(a: string | null, b: string | null): boolean {
+  return !a?.trim() || !b?.trim() || normalizeName(a) === normalizeName(b)
+}
+function sameChestObject(a: DupCandidate, b: DupCandidate): boolean {
+  return sameOrMissing(a.enName, b.enName) && sameOrMissing(a.description, b.description)
+}
+
+function duplicateCandidates(ids?: number[]): DupCandidate[] {
   const db = getReputationDb()
-  const groups = db.prepare(`
-    SELECT lower(trim(name)) as nname, category, subcategory
-    FROM chest_items
-    WHERE name IS NOT NULL AND trim(name) != ''
-    GROUP BY lower(trim(name)), category, COALESCE(subcategory, '')
-    HAVING COUNT(*) > 1
-  `).all() as Array<{ nname: string, category: string, subcategory: string | null }>
-
-  const getRows = db.prepare(`
-    SELECT id, name, image, item_key as itemKey, cost, prerequisites,
-      (SELECT name FROM chest_item_translations t WHERE t.item_key = chest_items.item_key AND t.locale = 'en') as enName,
-      (SELECT COUNT(*) FROM user_chest_items uci WHERE uci.item_id = chest_items.id) as owners
-    FROM chest_items
-    WHERE lower(trim(name)) = ? AND category = ? AND COALESCE(subcategory, '') = COALESCE(?, '')
+  const where = ids
+    ? `id IN (${ids.map(() => '?').join(',')})`
+    : `trim(name) != '' AND (lower(trim(name)), category, COALESCE(subcategory, '')) IN (
+      SELECT lower(trim(name)), category, COALESCE(subcategory, '') FROM chest_items WHERE trim(name) != ''
+      GROUP BY lower(trim(name)), category, COALESCE(subcategory, '') HAVING COUNT(*) > 1)`
+  return db.prepare(`
+    SELECT id, name, category, subcategory, image, item_key AS itemKey, description, cost, prerequisites,
+      (SELECT name FROM chest_item_translations t WHERE t.item_key = chest_items.item_key AND t.locale = 'en') AS enName,
+      (SELECT COUNT(*) FROM user_chest_items uci WHERE uci.item_id = chest_items.id) AS owners
+    FROM chest_items WHERE ${where}
     ORDER BY id
-  `)
+  `).all(...(ids ?? [])) as DupCandidate[]
+}
 
-  return groups.map((g) => {
-    const rows = getRows.all(g.nname, g.category, g.subcategory) as Array<{ id: number, name: string, image: string | null, itemKey: string, enName: string | null, cost: string | null, prerequisites: string | null, owners: number }>
-    return {
-      name: rows[0]?.name ?? g.nname,
-      category: g.category,
-      subcategory: g.subcategory,
-      items: rows.map(r => ({ id: r.id, image: r.image, itemKey: r.itemKey, enName: r.enName, owners: r.owners, hasCost: !!r.cost, hasPrereqs: !!r.prerequisites }))
+// Groupes de doublons parmi les candidats : même nom FR / catégorie / sous-catégorie, puis
+// regroupement autour de la ligne la plus ancienne avec les lignes compatibles.
+function groupDuplicates(rows: DupCandidate[]): DupCandidate[][] {
+  const byName = new Map<string, DupCandidate[]>()
+  for (const r of rows) {
+    const key = `${r.name.trim().toLowerCase()}\u0000${r.category}\u0000${r.subcategory ?? ''}`
+    byName.set(key, [...(byName.get(key) ?? []), r])
+  }
+  const groups: DupCandidate[][] = []
+  for (const list of byName.values()) {
+    let rest = list
+    while (rest.length > 1) {
+      const [anchor, ...others] = rest
+      const group = [anchor!, ...others.filter(o => sameChestObject(anchor!, o))]
+      if (group.length > 1) groups.push(group)
+      rest = others.filter(o => !group.includes(o))
     }
-  })
+  }
+  return groups
+}
+
+export function findDuplicateChestItemGroups(): DuplicateChestItemGroup[] {
+  return groupDuplicates(duplicateCandidates()).map(rows => ({
+    name: rows[0]!.name,
+    category: rows[0]!.category,
+    subcategory: rows[0]!.subcategory,
+    items: rows.map(r => ({ id: r.id, image: r.image, itemKey: r.itemKey, enName: r.enName, owners: r.owners, hasCost: !!r.cost, hasPrereqs: !!r.prerequisites }))
+  }))
 }
 
 /**
- * Fusionne les doublons résiduels (cf. findDuplicateChestItemGroups) : garde la ligne
- * la plus ancienne (MIN id), comble ses champs manquants (coût, prérequis, image,
- * couleurs) depuis les doublons, réaiguille la possession (user_chest_items) et les
- * traductions (chest_item_translations, par item_key), puis supprime les doublons.
- */
-/**
  * Fusionne UN groupe de doublons choisi par l'admin : chaque ligne de `ids` est fusionnée dans
  * `keepId` (possession, traductions, coût, prérequis, couleurs…). Refusé si les lignes ne sont
- * pas des doublons (même nom, catégorie et sous-catégorie). Renvoie null si refusé.
+ * pas des doublons (même nom, catégorie, sous-catégorie, nom anglais et description). Renvoie
+ * null si refusé.
  */
 export function mergeDuplicateChestItemGroup(keepId: number, ids: number[]): { groups: number, deleted: number } | null {
-  const db = getReputationDb()
   const all = [...new Set([keepId, ...ids])]
   if (all.length < 2) return null
-  const rows = db.prepare(`
-    SELECT id, lower(trim(name)) AS nname, category, COALESCE(subcategory, '') AS sub
-    FROM chest_items WHERE id IN (${all.map(() => '?').join(',')})
-  `).all(...all) as Array<{ id: number, nname: string, category: string, sub: string }>
-  if (rows.length !== all.length || new Set(rows.map(r => `${r.nname}\u0000${r.category}\u0000${r.sub}`)).size !== 1) return null
+  const rows = duplicateCandidates(all)
+  const groups = groupDuplicates(rows)
+  if (rows.length !== all.length || groups.length !== 1 || groups[0]!.length !== all.length) return null
   let deleted = 0
-  db.transaction(() => {
+  getReputationDb().transaction(() => {
     for (const id of all) {
       if (id !== keepId && mergeChestItems(keepId, id, true)) deleted++
     }
@@ -1314,65 +1333,17 @@ export function mergeDuplicateChestItemGroup(keepId: number, ids: number[]): { g
   return { groups: 1, deleted }
 }
 
+/** Fusionne tous les groupes de doublons dans leur ligne la plus ancienne. */
 export function mergeDuplicateChestItemGroups(): { groups: number, deleted: number } {
-  const db = getReputationDb()
-  const groups = db.prepare(`
-    SELECT lower(trim(name)) as nname, category, subcategory, MIN(id) as keepId
-    FROM chest_items
-    WHERE name IS NOT NULL AND trim(name) != ''
-    GROUP BY lower(trim(name)), category, COALESCE(subcategory, '')
-    HAVING COUNT(*) > 1
-  `).all() as Array<{ nname: string, category: string, subcategory: string | null, keepId: number }>
-  if (groups.length === 0) return { groups: 0, deleted: 0 }
-
-  type Row = { id: number, itemKey: string, image: string | null, cost: string | null, prerequisites: string | null, colors: string | null, colorsManual: number | null }
-  const getKeep = db.prepare('SELECT id, item_key as itemKey, image, cost, prerequisites, colors, colors_manual as colorsManual FROM chest_items WHERE id = ?')
-  const getDups = db.prepare(`
-    SELECT id, item_key as itemKey, image, cost, prerequisites, colors, colors_manual as colorsManual
-    FROM chest_items
-    WHERE lower(trim(name)) = ? AND category = ? AND COALESCE(subcategory, '') = COALESCE(?, '') AND id != ?
-    ORDER BY id
-  `)
-  const updateKeep = db.prepare('UPDATE chest_items SET cost = ?, prerequisites = ?, image = ?, colors = ?, colors_manual = ? WHERE id = ?')
-  const remapOwnership = db.prepare('UPDATE OR IGNORE user_chest_items SET item_id = ? WHERE item_id = ?')
-  const delOwnership = db.prepare('DELETE FROM user_chest_items WHERE item_id = ?')
-  const remapTranslations = db.prepare('UPDATE OR IGNORE chest_item_translations SET item_key = ? WHERE item_key = ?')
-  const delTranslations = db.prepare('DELETE FROM chest_item_translations WHERE item_key = ?')
-  const delItem = db.prepare('DELETE FROM chest_items WHERE id = ?')
-
+  const groups = groupDuplicates(duplicateCandidates())
   let deleted = 0
-  const tx = db.transaction(() => {
-    for (const g of groups) {
-      const keep = getKeep.get(g.keepId) as Row | undefined
-      if (!keep) continue
-      const dups = getDups.all(g.nname, g.category, g.subcategory, g.keepId) as Row[]
-
-      // Comble les champs vides du keep avec le 1er doublon qui les porte.
-      let cost = keep.cost, prereqs = keep.prerequisites, image = keep.image, colors = keep.colors
-      let manual = keep.colorsManual ?? 0
-      for (const d of dups) {
-        if (!cost && d.cost) cost = d.cost
-        if (!prereqs && d.prerequisites) prereqs = d.prerequisites
-        if ((!image || image === '') && d.image) image = d.image
-        if (!colors && d.colors) colors = d.colors
-        if (d.colorsManual) manual = 1
-      }
-      updateKeep.run(cost, prereqs, image, colors, manual, g.keepId)
-
-      for (const d of dups) {
-        remapOwnership.run(g.keepId, d.id)
-        delOwnership.run(d.id)
-        if (d.itemKey !== keep.itemKey) {
-          remapTranslations.run(keep.itemKey, d.itemKey)
-          delTranslations.run(d.itemKey)
-        }
-        delItem.run(d.id)
-        deleted++
+  getReputationDb().transaction(() => {
+    for (const group of groups) {
+      for (const other of group.slice(1)) {
+        if (mergeChestItems(group[0]!.id, other.id, true)) deleted++
       }
     }
-  })
-  tx()
-  invalidatePrereqIndex()
+  })()
   return { groups: groups.length, deleted }
 }
 
