@@ -1,5 +1,6 @@
 import { requireAdmin } from '../../utils/admin'
 import { getReputationDb } from '../../utils/reputation-db'
+import { getXboxSyncStatuses } from '../../utils/xbox-achievements'
 
 export default defineEventHandler(async (event) => {
   await requireAdmin(event)
@@ -58,10 +59,15 @@ export default defineEventHandler(async (event) => {
     })
   }
 
+  // Dernière synchronisation des succès Xbox (distincte des imports réputations / coffre)
+  const xboxSync = getXboxSyncStatuses()
+
   return users.map(user => ({
     ...user,
     isAdmin: user.isAdmin === 1,
     isModerator: user.isModerator === 1,
+    xboxSyncedAt: xboxSync.get(user.id)?.syncedAt ?? null,
+    xboxSyncError: xboxSync.get(user.id)?.error ?? null,
     groups: groupsByUser.get(user.id) || []
   }))
 })

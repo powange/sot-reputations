@@ -48,6 +48,9 @@ interface User {
   microsoftId: string | null
   createdAt: string
   lastImportAt: string | null
+  // Dernière synchronisation des succès Xbox (et échec de la dernière tentative)
+  xboxSyncedAt: string | null
+  xboxSyncError: string | null
   groups: UserGroup[]
 }
 
@@ -273,6 +276,16 @@ const columns: TableColumn<User>[] = [
     ])
   },
   {
+    accessorKey: 'xboxSyncedAt',
+    header: () => h('button', {
+      class: 'flex items-center gap-1 font-medium hover:text-primary transition-colors',
+      onClick: () => toggleSort('xboxSyncedAt')
+    }, [
+      'Synchro succès Xbox',
+      h(resolveComponent('UIcon'), { name: getSortIcon('xboxSyncedAt'), class: 'w-4 h-4' })
+    ])
+  },
+  {
     id: 'actions',
     header: ''
   }
@@ -328,6 +341,10 @@ const sortedUsers = computed(() => {
       case 'lastImportAt':
         aVal = a.lastImportAt ? new Date(a.lastImportAt).getTime() : 0
         bVal = b.lastImportAt ? new Date(b.lastImportAt).getTime() : 0
+        break
+      case 'xboxSyncedAt':
+        aVal = a.xboxSyncedAt ? new Date(a.xboxSyncedAt).getTime() : 0
+        bVal = b.xboxSyncedAt ? new Date(b.xboxSyncedAt).getTime() : 0
         break
       default:
         return 0
@@ -496,6 +513,18 @@ watch(totalPages, (newTotal) => {
 
           <template #lastImportAt-cell="{ row }">
             <span class="text-muted">{{ formatDate(row.original.lastImportAt) }}</span>
+          </template>
+
+          <template #xboxSyncedAt-cell="{ row }">
+            <span class="inline-flex items-center gap-1 text-muted">
+              {{ formatDate(row.original.xboxSyncedAt) }}
+              <UIcon
+                v-if="row.original.xboxSyncError"
+                name="i-lucide-triangle-alert"
+                class="w-4 h-4 text-warning"
+                :title="row.original.xboxSyncError === 'no-title' ? 'Dernière tentative : Sea of Thieves absent de l\'historique Xbox' : 'La dernière synchronisation a échoué'"
+              />
+            </span>
           </template>
 
           <template #actions-cell="{ row }">

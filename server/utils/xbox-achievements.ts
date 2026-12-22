@@ -280,3 +280,9 @@ export function getXboxAchievementGroupMates(userId: number, achievementId: stri
     || (a.state === 'achieved' ? (a.unlockedAt ?? '').localeCompare(b.unlockedAt ?? '') : ratio(b) - ratio(a))
     || a.username.localeCompare(b.username))
 }
+
+/** Dernière synchronisation des succès Xbox de chaque joueur (admin), avec l'échec éventuel. */
+export function getXboxSyncStatuses(): Map<number, { syncedAt: string | null, error: string | null }> {
+  const rows = db().prepare('SELECT user_id AS userId, synced_at AS syncedAt, error FROM user_xbox_sync').all() as Array<{ userId: number, syncedAt: string | null, error: string | null }>
+  return new Map(rows.map(r => [r.userId, { syncedAt: r.syncedAt, error: r.error }]))
+}
