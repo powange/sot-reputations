@@ -873,6 +873,20 @@
       "current": "Eclipse en curso",
       "endsIn": "termina en {time}",
       "durationRule": "Un eclipse dura unos {duration} minutos."
+    },
+    "lore": {
+      "title": "Historia del juego",
+      "description": "Sitios para descubrir la historia y las leyendas de Sea of Thieves.",
+      "intro": "Sitios externos, elegidos por la comunidad, para sumergirse en la historia, los personajes y las leyendas de Sea of Thieves.",
+      "visit": "Visitar el sitio",
+      "language": "Idioma: {lang}",
+      "external": "Enlace externo, se abre en una pestaña nueva",
+      "sites": {
+        "sotlorefr": "Todos los archivos de la historia de Sea of Thieves en francés, reunidos en un solo lugar: fábulas, aventuras, santuarios… Encuentra todos los diarios que te interesen."
+      },
+      "languages": {
+        "fr": "francés"
+      }
     }
   }
 }

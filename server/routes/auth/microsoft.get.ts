@@ -109,6 +109,9 @@ export default defineEventHandler(async (event) => {
       response_type: 'code',
       redirect_uri: redirectURL,
       scope: 'Xboxlive.signin Xboxlive.offline_access',
+      // Choix du compte à chaque connexion : sans lui, Microsoft garde sa propre session et
+      // reconnecte d'office le dernier compte, même après une déconnexion du site.
+      prompt: 'select_account',
       state
     })
     return sendRedirect(event, authURL)

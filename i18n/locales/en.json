@@ -873,6 +873,20 @@
       "current": "Eclipse in progress",
       "endsIn": "ends in {time}",
       "durationRule": "An eclipse lasts about {duration} minutes."
+    },
+    "lore": {
+      "title": "Game lore",
+      "description": "Websites to discover the story and legends of Sea of Thieves.",
+      "intro": "External websites, picked by the community, to dive into the story, characters and legends of Sea of Thieves.",
+      "visit": "Visit the website",
+      "language": "Language: {lang}",
+      "external": "External link, opens in a new tab",
+      "sites": {
+        "sotlorefr": "All the Sea of Thieves lore archives in French, gathered in one place: fables, adventures, shrines… Find every journal you are interested in."
+      },
+      "languages": {
+        "fr": "French"
+      }
     }
   }
 }
