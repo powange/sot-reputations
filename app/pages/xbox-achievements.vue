@@ -57,9 +57,20 @@ const stats = computed(() => {
 })
 
 // --- Filtres ---
+// Filtres conservés dans l'URL (?status=achieved&q=…), comme sur les autres pages
 type Filter = 'all' | 'achieved' | 'in_progress' | 'not_started'
-const filter = ref<Filter>('all')
-const search = ref('')
+const FILTERS: Filter[] = ['all', 'achieved', 'in_progress', 'not_started']
+const route = useRoute()
+const router = useRouter()
+const queryText = (k: string) => typeof route.query[k] === 'string' ? route.query[k] as string : ''
+const filter = ref<Filter>(FILTERS.includes(queryText('status') as Filter) ? queryText('status') as Filter : 'all')
+const search = ref(queryText('q'))
+watch([filter, search], () => {
+  const query: Record<string, string> = {}
+  if (filter.value !== 'all') query.status = filter.value
+  if (search.value.trim()) query.q = search.value.trim()
+  router.replace({ query })
+})
 const filterOptions = computed(() => [
   { value: 'all' as const, label: t('xboxAchievements.filterAll'), count: stats.value.total },
   { value: 'achieved' as const, label: t('xboxAchievements.filterAchieved'), count: stats.value.achieved },
@@ -72,6 +83,27 @@ const filtered = computed(() => {
   return catalog.value.filter(a => (filter.value === 'all' || stateOf(a) === filter.value)
     && (!q || normalize(`${a.name} ${a.description}`).includes(q)))
 })
+
+// Affichage progressif : les cartes sont ajoutées par paquets quand on approche du bas de la
+// liste (les images, elles, ne se chargent qu'à l'approche de l'écran)
+const PAGE_SIZE = 60
+const shownCount = ref(PAGE_SIZE)
+const shown = computed(() => filtered.value.slice(0, shownCount.value))
+watch([filter, search], () => {
+  shownCount.value = PAGE_SIZE
+})
+const moreSentinel = ref<HTMLElement | null>(null)
+let moreObserver: IntersectionObserver | null = null
+onMounted(() => {
+  moreObserver = new IntersectionObserver((entries) => {
+    if (entries.some(e => e.isIntersecting) && shownCount.value < filtered.value.length) shownCount.value += PAGE_SIZE
+  }, { rootMargin: '800px 0px' })
+  watch(moreSentinel, (el, old) => {
+    if (old) moreObserver?.unobserve(old)
+    if (el) moreObserver?.observe(el)
+  }, { immediate: true })
+})
+onBeforeUnmount(() => moreObserver?.disconnect())
 
 // Un succès secret non débloqué garde sa description masquée
 const shownDescription = (a: Achievement) => a.isSecret && stateOf(a) !== 'achieved'
@@ -260,7 +292,7 @@ function sync() {
       <!-- Liste des succès -->
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         <UCard
-          v-for="a in filtered"
+          v-for="a in shown"
           :key="a.id"
           role="button"
           tabindex="0"
@@ -352,6 +384,14 @@ function sync() {
           </div>
         </UCard>
       </div>
+      <!-- Repère : approche du bas de la liste -> paquet suivant -->
+      <div
+        v-if="shownCount < filtered.length"
+        :key="shownCount"
+        ref="moreSentinel"
+        class="h-px"
+        aria-hidden="true"
+      />
     </template>
     <!-- Détail d'un succès -->
     <UModal
