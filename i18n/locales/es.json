@@ -8,7 +8,8 @@
     "admin": "Admin",
     "tools": "Herramientas",
     "releaseNotes": "Notas de version",
-    "logout": "Cerrar sesion"
+    "logout": "Cerrar sesion",
+    "xboxAchievements": "Logros de Xbox"
   },
   "common": {
     "back": "Volver",
@@ -888,5 +889,32 @@
         "fr": "francés"
       }
     }
+  },
+  "xboxAchievements": {
+    "title": "Logros de Xbox",
+    "intro": "Todos los logros de Xbox de Sea of Thieves y tu progreso: desbloqueados, en curso o aún sin empezar.",
+    "loginHint": "Inicia sesión con Xbox para ver tu progreso en cada logro.",
+    "login": "Iniciar sesión con Xbox",
+    "noXbox": "Tu cuenta no está vinculada a Xbox: inicia sesión con Xbox para ver tu progreso.",
+    "sync": "Sincronizar",
+    "syncHint": "Tus logros se actualizan cada vez que inicias sesión con Xbox, o con este botón.",
+    "syncedAt": "Última sincronización: {date}",
+    "neverSynced": "Aún no sincronizado.",
+    "syncError": "La última sincronización falló. Vuelve a intentarlo con «Sincronizar».",
+    "noTitle": "No se encontró Sea of Thieves en tu historial de Xbox.",
+    "empty": "La lista de logros estará disponible tras la primera sincronización de un jugador conectado con Xbox.",
+    "unlocked": "Desbloqueados",
+    "gamerscore": "Puntuación",
+    "inProgress": "En curso",
+    "filterAll": "Todos",
+    "filterAchieved": "Desbloqueados",
+    "filterInProgress": "En curso",
+    "filterNotStarted": "Bloqueados",
+    "search": "Buscar un logro…",
+    "noResult": "Ningún logro coincide.",
+    "secret": "Logro secreto",
+    "unlockedOn": "Desbloqueado el {date}",
+    "rarity": "{percent} % de los jugadores",
+    "count": "{count} logro(s)"
   }
 }

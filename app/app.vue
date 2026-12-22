@@ -43,6 +43,7 @@ const navItems = computed(() => {
   const items = [
     { label: isAuthenticated.value ? t('nav.myReputations') : t('reputations.publicTitle'), to: '/reputations', icon: 'i-lucide-trophy', requiresAuth: false, requiresAdmin: false },
     { label: isAuthenticated.value ? t('nav.yourChest') : t('yourChest.publicTitle'), to: '/chest', icon: 'i-lucide-package', requiresAuth: false, requiresAdmin: false },
+    { label: t('nav.xboxAchievements'), to: '/xbox-achievements', icon: 'i-lucide-award', requiresAuth: false, requiresAdmin: false },
     { label: t('nav.myGroups'), to: '/', icon: 'i-lucide-users', requiresAuth: true, requiresAdmin: false },
     { label: t('nav.tutorial'), to: '/tutoriel', icon: 'i-lucide-help-circle', requiresAuth: false, requiresAdmin: false },
     { label: t('nav.tools'), to: '/tools', icon: 'i-lucide-wrench', requiresAuth: false, requiresAdmin: false },

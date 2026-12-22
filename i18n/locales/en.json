@@ -8,7 +8,8 @@
     "admin": "Admin",
     "tools": "Tools",
     "releaseNotes": "Release Notes",
-    "logout": "Logout"
+    "logout": "Logout",
+    "xboxAchievements": "Xbox achievements"
   },
   "common": {
     "back": "Back",
@@ -888,5 +889,32 @@
         "fr": "French"
       }
     }
+  },
+  "xboxAchievements": {
+    "title": "Xbox achievements",
+    "intro": "All the Sea of Thieves Xbox achievements, and your progress: unlocked, in progress or not started yet.",
+    "loginHint": "Sign in with Xbox to see your progress on each achievement.",
+    "login": "Sign in with Xbox",
+    "noXbox": "Your account is not linked to Xbox: sign in with Xbox to see your progress.",
+    "sync": "Sync",
+    "syncHint": "Your achievements are updated each time you sign in with Xbox, or with this button.",
+    "syncedAt": "Last sync: {date}",
+    "neverSynced": "Not synced yet.",
+    "syncError": "The last sync failed. Try again with “Sync”.",
+    "noTitle": "Sea of Thieves was not found in your Xbox history.",
+    "empty": "The achievement list will be available after a player signed in with Xbox syncs for the first time.",
+    "unlocked": "Unlocked",
+    "gamerscore": "Gamerscore",
+    "inProgress": "In progress",
+    "filterAll": "All",
+    "filterAchieved": "Unlocked",
+    "filterInProgress": "In progress",
+    "filterNotStarted": "Locked",
+    "search": "Search an achievement…",
+    "noResult": "No matching achievement.",
+    "secret": "Secret achievement",
+    "unlockedOn": "Unlocked on {date}",
+    "rarity": "{percent}% of players",
+    "count": "{count} achievement(s)"
   }
 }

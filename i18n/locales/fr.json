@@ -8,7 +8,8 @@
     "admin": "Admin",
     "tools": "Outils",
     "releaseNotes": "Notes de version",
-    "logout": "Déconnexion"
+    "logout": "Déconnexion",
+    "xboxAchievements": "Succès Xbox"
   },
   "common": {
     "back": "Retour",
@@ -889,5 +890,32 @@
         "fr": "français"
       }
     }
+  },
+  "xboxAchievements": {
+    "title": "Succès Xbox",
+    "intro": "Tous les succès Xbox de Sea of Thieves, et votre progression : débloqués, en cours ou pas encore commencés.",
+    "loginHint": "Connectez-vous avec Xbox pour voir votre progression sur chaque succès.",
+    "login": "Se connecter avec Xbox",
+    "noXbox": "Votre compte n'est pas relié à Xbox : connectez-vous avec Xbox pour voir votre progression.",
+    "sync": "Synchroniser",
+    "syncHint": "Vos succès sont mis à jour à chaque connexion Xbox, ou avec ce bouton.",
+    "syncedAt": "Dernière synchronisation : {date}",
+    "neverSynced": "Pas encore synchronisé.",
+    "syncError": "La dernière synchronisation a échoué. Réessayez avec « Synchroniser ».",
+    "noTitle": "Sea of Thieves n'a pas été trouvé dans votre historique Xbox.",
+    "empty": "La liste des succès sera disponible après la première synchronisation d'un joueur connecté avec Xbox.",
+    "unlocked": "Débloqués",
+    "gamerscore": "Gamerscore",
+    "inProgress": "En cours",
+    "filterAll": "Tous",
+    "filterAchieved": "Débloqués",
+    "filterInProgress": "En cours",
+    "filterNotStarted": "Non débloqués",
+    "search": "Rechercher un succès…",
+    "noResult": "Aucun succès ne correspond.",
+    "secret": "Succès secret",
+    "unlockedOn": "Débloqué le {date}",
+    "rarity": "{percent} % des joueurs",
+    "count": "{count} succès"
   }
 }

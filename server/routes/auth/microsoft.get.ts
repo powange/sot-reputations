@@ -2,8 +2,12 @@ import { randomUUID } from 'crypto'
 import { getQuery, sendRedirect } from 'h3'
 import { withQuery } from 'ufo'
 import { getReputationDb, isUserAdmin } from '../../utils/reputation-db'
+import { syncXboxAchievements, type XboxAuth } from '../../utils/xbox-achievements'
 
 const OAUTH_STATE_COOKIE = 'ms_oauth_state'
+// Reconnexion demandée par « Synchroniser » (page des succès Xbox) : attendre la récupération
+const XBOX_SYNC_COOKIE = 'xbox_sync'
+const XBOX_ACHIEVEMENTS_PAGE = '/xbox-achievements'
 
 interface XboxUserTokenResponse {
   Token: string
@@ -19,7 +23,7 @@ interface XboxXstsResponse {
   }
 }
 
-async function getXboxGamertag(accessToken: string): Promise<{ gamertag: string, xuid: string } | null> {
+async function getXboxGamertag(accessToken: string): Promise<{ gamertag: string, xuid: string, auth: XboxAuth } | null> {
   try {
     // Étape 1: Obtenir un Xbox Live User Token
     const userTokenResponse = await $fetch<XboxUserTokenResponse>('https://user.auth.xboxlive.com/user/authenticate', {
@@ -67,7 +71,8 @@ async function getXboxGamertag(accessToken: string): Promise<{ gamertag: string,
     // Le gamertag et XUID sont dans la réponse XSTS
     const xui = xstsResponse.DisplayClaims.xui[0]
     if (xui?.gtg && xui?.xid) {
-      return { gamertag: xui.gtg, xuid: xui.xid }
+      // Jeton XSTS : sert aussi à lire les succès Xbox juste après (jamais conservé)
+      return { gamertag: xui.gtg, xuid: xui.xid, auth: { xuid: xui.xid, userHash: xui.uhs || userHash, xstsToken: xstsResponse.Token } }
     }
 
     console.error('Xbox: No gamertag in XSTS response')
@@ -104,6 +109,13 @@ export default defineEventHandler(async (event) => {
       path: '/'
     })
 
+    // « Synchroniser » : reconnexion sans choix du compte (le joueur est déjà connecté), puis
+    // retour sur la page des succès une fois ceux-ci récupérés
+    const sync = query.sync === '1'
+    if (sync) {
+      setCookie(event, XBOX_SYNC_COOKIE, '1', { httpOnly: true, sameSite: 'lax', maxAge: 600, path: '/' })
+      setCookie(event, 'redirectTo', XBOX_ACHIEVEMENTS_PAGE, { maxAge: 600, path: '/' })
+    }
     const authURL = withQuery('https://login.live.com/oauth20_authorize.srf', {
       client_id: clientId,
       response_type: 'code',
@@ -111,7 +123,7 @@ export default defineEventHandler(async (event) => {
       scope: 'Xboxlive.signin Xboxlive.offline_access',
       // Choix du compte à chaque connexion : sans lui, Microsoft garde sa propre session et
       // reconnecte d'office le dernier compte, même après une déconnexion du site.
-      prompt: 'select_account',
+      ...(sync ? {} : { prompt: 'select_account' }),
       state
     })
     return sendRedirect(event, authURL)
@@ -155,7 +167,7 @@ export default defineEventHandler(async (event) => {
       return sendRedirect(event, '/?error=oauth')
     }
 
-    const { gamertag, xuid } = xboxInfo
+    const { gamertag, xuid, auth } = xboxInfo
     console.log('Xbox login successful:', gamertag, xuid)
 
     // Étape 4: Créer ou mettre à jour l'utilisateur
@@ -204,6 +216,14 @@ export default defineEventHandler(async (event) => {
         isAdmin: isUserAdmin(dbUser.id)
       }
     })
+
+    // Succès Xbox de Sea of Thieves : en arrière-plan pour ne pas ralentir la connexion, sauf
+    // quand le joueur a demandé « Synchroniser » (il attend le résultat sur la page)
+    const syncing = syncXboxAchievements(dbUser.id, auth)
+    if (getCookie(event, XBOX_SYNC_COOKIE)) {
+      deleteCookie(event, XBOX_SYNC_COOKIE, { path: '/' })
+      await syncing
+    }
 
     // Rediriger vers l'URL sauvegardée ou la page d'accueil
     const redirectTo = getCookie(event, 'redirectTo') || '/'
